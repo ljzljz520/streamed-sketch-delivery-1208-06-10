@@ -1,0 +1,18 @@
+{
+  "name": "sketch-dispatch-bench",
+  "version": "1.0.0",
+  "private": true,
+  "description": "草图派送演示台 — two-seat dispatch bench with a streaming, byte-exact delivery ledger",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "demo": "node src/server.js",
+    "test": "node --test 'test/*.test.js'",
+    "bench": "taskset -c 0,1 node bench/latency.js",
+    "bench:plain": "node bench/latency.js",
+    "gen-fixtures": "node fixtures/generate.js",
+    "check-fixtures": "node fixtures/generate.js --check"
+  },
+  "engines": { "node": ">=22" },
+  "license": "MIT"
+}

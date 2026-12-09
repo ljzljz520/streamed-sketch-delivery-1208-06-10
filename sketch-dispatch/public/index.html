@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>草图派送演示台</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header>
+  <h1>草图派送演示台</h1>
+  <div class="sub">作者席看待定预览 · 收件席查验真正送达的原件</div>
+  <div class="latency" id="latency">P95 —</div>
+</header>
+
+<section class="controls">
+  <div class="group">
+    <h2>提名收件人（分段落送入）</h2>
+    <label>草图号 <input id="sid" size="18" placeholder="16 位十六进制，留空随机"></label>
+    <label>修订 <input id="rev" type="number" min="0" value="0" style="width:4em"></label>
+    <label>段落
+      <select id="chunks">
+        <option value="1">整条直接送入</option>
+        <option value="3">三段送入</option>
+        <option value="0">首段进、尾片留</option>
+      </select>
+    </label>
+    <label>落款 <input id="pad" size="16" placeholder="草图内容"></label>
+    <div class="seats" id="seatChoices"></div>
+    <button id="send">派送</button>
+    <button id="sendTail" class="ghost" hidden>补送尾片</button>
+  </div>
+  <div class="group">
+    <h2>作者撤回 / 整轮取消</h2>
+    <label>撤回修订 <input id="revokeRev" type="number" min="0" value="0" style="width:4em"></label>
+    <label>仅该席 <select id="revokeScope"><option value="">全部同名席</option></select></label>
+    <button id="revoke" class="danger">撤掉旧发件</button>
+    <label>轮次 <input id="roundNo" type="number" min="0" value="0" style="width:5em"></label>
+    <button id="cancel" class="danger">取消整轮</button>
+  </div>
+  <div class="group">
+    <h2>回放</h2>
+    <button id="loadFixture">载入 700 条原始派送</button>
+    <button id="runRedelivery" class="accent">退回重派场景</button>
+    <button id="runCancel" class="accent">整轮取消场景</button>
+    <button id="reset" class="ghost">重置</button>
+    <div class="hint" id="hint"></div>
+  </div>
+</section>
+
+<main>
+  <section class="seat author">
+    <h2>作者席 · 待定预览 <span class="badge" id="authorBadge">待定</span></h2>
+    <div class="meta" id="authorMeta"></div>
+    <table class="pending"><thead><tr><th>草图号</th><th>修订</th><th>收件号</th><th>状态</th><th>已收字节</th></tr></thead><tbody id="pendingBody"></tbody></table>
+    <h3>撤回 / 取消</h3>
+    <ul class="chips" id="revokedList"></ul>
+    <h3>确认事件（逐条：稿号 / 席号 / 次数）</h3>
+    <table class="events"><thead><tr><th>#</th><th>稿号</th><th>席号</th><th>修订</th><th>次数</th><th>状态</th></tr></thead><tbody id="eventBody"></tbody></table>
+  </section>
+
+  <div class="seatcols" id="seatcols"></div>
+</main>
+
+<footer>同名参与者仅凭 <b>收件号</b> 区分；名称永不用于路由。收件席只显示真正送达的原件。</footer>
+
+<script src="/app.js"></script>
+</body>
+</html>

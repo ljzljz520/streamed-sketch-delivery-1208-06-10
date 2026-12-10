@@ -5,6 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const { Engine, performanceNow } = require('./store');
 const { encodeFrame } = require('./frames');
+const { ReviewGate, ReviewJournal } = require('./review');
 
 const fixture = require('../fixtures/dispatch-fixture.json');
 
@@ -15,6 +16,29 @@ const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 const engine = new Engine({ capacityPerSeat: 64 });
 for (const s of fixture.seats) engine.addSeat(s.rcp, s.name, s.capacity);
 for (const c of fixture.calls) engine.registerCall(c);
+
+// Per-item human review gate sitting in front of a second, independent engine.
+// Its WAL makes the review state survive a process restart.
+const REVIEW_WAL = process.env.REVIEW_WAL || path.join(__dirname, '..', 'data', 'review-gate.log');
+let gate = createGate();
+
+function createGate() {
+  if (process.env.REVIEW_WAL === ':memory:') {
+    return new ReviewGate({ seats: fixture.seats, journal: new ReviewJournal({ file: null }) });
+  }
+  if (fs.existsSync(REVIEW_WAL) && fs.statSync(REVIEW_WAL).size > 0) {
+    return ReviewGate.restore({ file: REVIEW_WAL, seats: fixture.seats });
+  }
+  return new ReviewGate({ seats: fixture.seats, journal: new ReviewJournal({ file: REVIEW_WAL }) });
+}
+
+function durableGate() {
+  if (process.env.REVIEW_WAL === ':memory:') {
+    return new ReviewGate({ seats: fixture.seats, journal: new ReviewJournal({ file: null }) });
+  }
+  try { fs.rmSync(REVIEW_WAL, { force: true }); } catch { /* ignore */ }
+  return new ReviewGate({ seats: fixture.seats, journal: new ReviewJournal({ file: REVIEW_WAL }) });
+}
 
 let liveCallSeq = 100000;
 const clients = new Set();
@@ -32,6 +56,7 @@ function snapshot() {
         standing: engine.standingRoster(),
         cancelledRounds: [...engine.cancelledRounds],
         revoked: [...engine.revoked],
+        review: gate.snapshot(),
         latency: latencyStats(),
     };
 }
@@ -128,6 +153,81 @@ function handleCommand(cmd) {
         case 'runScenario': {
             runScenario(cmd.name, { stepMs: cmd.stepMs ?? 900 });
             return { ok: true, started: true };
+        }
+        // --- per-item review gate ------------------------------------------
+        case 'reviewFeed': {
+            const seat = fixture.seats.find((s) => s.rcp === cmd.seat);
+            if (!seat) return { error: 'unknown seat ' + cmd.seat };
+            const sid = (cmd.sid || '').length === 16 ? cmd.sid : randomSid();
+            const name = cmd.name ?? seat.name;
+            const stream = cmd.stream || `live-${liveCallSeq}`;
+            const call = gate.registerCall({
+                round: cmd.round ?? liveCallSeq++, sid, rev: cmd.rev ?? 0,
+                rcp: seat.rcp, name, pad: cmd.pad ?? '',
+            });
+            const bytes = Buffer.from(call.bytes, 'latin1');
+            const parts = cmd.chunks ? splitInto(bytes, cmd.chunks) : [bytes];
+            let events = [];
+            for (const p of parts) events = events.concat(gate.feed(p, { stream }));
+            broadcast();
+            return { ok: true, call, sid, stream, events: events.map((e) => e.type) };
+        }
+        case 'reviewInterleave': {
+            // Two incremental calls whose chunks alternate over two streams.
+            const out = [];
+            for (const item of cmd.calls || []) {
+                const seat = fixture.seats.find((s) => s.rcp === item.seat);
+                if (!seat) return { error: 'unknown seat ' + item.seat };
+                const sid = (item.sid || '').length === 16 ? item.sid : randomSid();
+                const name = item.name ?? seat.name;
+                const stream = item.stream || `live-${liveCallSeq++}`;
+                const call = gate.registerCall({
+                    round: item.round ?? liveCallSeq, sid, rev: item.rev ?? 0,
+                    rcp: seat.rcp, name, pad: item.pad ?? '',
+                });
+                out.push({ sid, stream, bytes: Buffer.from(call.bytes, 'latin1') });
+            }
+            const step = Math.max(1, cmd.sliceBytes || 4);
+            const maxLen = Math.max(...out.map((c) => c.bytes.length));
+            for (let i = 0; i < maxLen; i += step) {
+                for (const c of out) {
+                    if (i < c.bytes.length) gate.feed(c.bytes.subarray(i, i + step), { stream: c.stream });
+                }
+            }
+            broadcast();
+            return { ok: true, streams: out.map((c) => c.stream), sids: out.map((c) => c.sid) };
+        }
+        case 'reviewApprove': {
+            const out = gate.approve(cmd.key, cmd.reviewer);
+            broadcast();
+            return out;
+        }
+        case 'reviewReject': {
+            const out = gate.reject(cmd.key, cmd.reviewer, cmd.reason || 'reviewer rejected');
+            broadcast();
+            return out;
+        }
+        case 'reviewReassign': {
+            const out = gate.reassign(cmd.key, cmd.newRcp, cmd.reviewer, { name: cmd.name });
+            broadcast();
+            return out;
+        }
+        case 'reviewRevoke': {
+            const out = gate.revoke(cmd.sid, cmd.rev ?? 0, { seatRcp: cmd.seat || null, reason: cmd.reason });
+            broadcast();
+            return out;
+        }
+        case 'reviewRestart': {
+            // Simulate a crash: drop the in-memory gate and rebuild from the WAL.
+            if (process.env.REVIEW_WAL === ':memory:') return { error: 'journal is :memory:' };
+            gate = ReviewGate.restore({ file: REVIEW_WAL, seats: fixture.seats });
+            broadcast();
+            return { ok: true, restored: gate.stats() };
+        }
+        case 'reviewReset': {
+            gate = durableGate();
+            broadcast();
+            return { ok: true };
         }
         default:
             return { error: 'unknown command' };

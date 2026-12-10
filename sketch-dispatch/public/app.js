@@ -132,6 +132,99 @@ function render(snap) {
     }
     cols.appendChild(col);
   }
+  if (snap.review) renderReview(snap.review, snap.seats);
+}
+
+// --- review gate ------------------------------------------------------------
+function fillSeatSelect(sel, seats, keep) {
+  const rcps = Object.keys(seats);
+  if (sel.childElementCount === rcps.length) return;
+  sel.innerHTML = '';
+  for (const rcp of rcps) {
+    const opt = document.createElement('option');
+    opt.value = rcp;
+    opt.textContent = `${seats[rcp].seatName} · ${rcp}`;
+    sel.appendChild(opt);
+  }
+  if (keep && rcps.includes(keep)) sel.value = keep;
+}
+
+function renderReview(rv, seats) {
+  fillSeatSelect($('rvSeat'), seats);
+  fillSeatSelect($('rvReassign'), seats);
+  const st = rv.stats;
+  $('rvStats').textContent =
+    `待审 ${st.queued} · 已批 ${st.approved} · 已拒 ${st.rejected} · 改派作废 ${st.superseded} · 出库 ${st.dispatched}${rv.recovered ? ' · 已从日志恢复' : ''}`;
+  $('rvQueueBadge').textContent = st.queued;
+
+  const qb = $('rvQueueBody');
+  qb.innerHTML = '';
+  if (rv.queue.length === 0) qb.innerHTML = '<tr class="empty"><td colspan="5">候选队列已空</td></tr>';
+  for (const c of rv.queue) {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td class="mono">${esc(short(c.sid))}</td><td>${c.rev}</td>
+      <td class="mono">${esc(c.rcp)}<div class="meta">${esc(c.seatName)}</div></td>
+      <td><div>${esc(c.name)}</div><div class="meta">${esc(c.payload || '（无落款）')}</div></td>
+      <td class="rv-actions">
+        <button class="rv-ok" data-act="approve" data-key="${esc(c.key)}">批准</button>
+        <button class="rv-no" data-act="reject" data-key="${esc(c.key)}">拒收</button>
+        <button class="rv-move" data-act="reassign" data-key="${esc(c.key)}">改派</button>
+      </td>`;
+    qb.appendChild(tr);
+  }
+
+  const ab = $('rvApproverBody');
+  ab.innerHTML = '';
+  if (rv.lastApprovers.length === 0) ab.innerHTML = '<tr class="empty"><td colspan="4">尚无有效批准</td></tr>';
+  for (const a of rv.lastApprovers) {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td class="mono">${esc(short(a.sid))}</td><td>${a.rev}</td>
+      <td class="state-approved">${esc(a.reviewer)}</td><td class="mono">${esc(a.rcp)}</td>`;
+    ab.appendChild(tr);
+  }
+
+  const hb = $('rvHistoryBody');
+  hb.innerHTML = '';
+  const recent = rv.history.slice(0, 40);
+  if (recent.length === 0) hb.innerHTML = '<tr class="empty"><td colspan="5">尚无终局件</td></tr>';
+  for (const c of recent) {
+    const who = c.state === 'rejected' ? c.rejecter : (c.approver || '—');
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td class="mono">${esc(short(c.sid))}</td><td class="mono">${esc(c.rcp)}</td>
+      <td class="state-${c.state}">${esc(c.state)}</td><td>${esc(who)}</td><td class="meta">${esc(c.reason || '')}</td>`;
+    hb.appendChild(tr);
+  }
+
+  const mb = $('rvManifestBody');
+  mb.innerHTML = '';
+  if (rv.manifest.length === 0) mb.innerHTML = '<tr class="empty"><td colspan="6">尚无出库凭据</td></tr>';
+  for (const m of rv.manifest.slice(-40)) {
+    const tr = document.createElement('tr');
+    if (m.retracted) tr.style.opacity = '.45';
+    tr.innerHTML = `<td>${m.seq}</td><td class="mono">${esc(short(m.sid))}</td>
+      <td class="mono">${esc(m.rcp)}</td><td class="state-approved">${esc(m.reviewer)}</td>
+      <td>${m.confirmSeq}</td><td>${m.retracted ? '已撤回·' + esc(m.retractedBy || '') : '成立'}</td>`;
+    mb.appendChild(tr);
+  }
+
+  const wl = $('rvWithdrawals');
+  wl.innerHTML = '';
+  if (rv.withdrawals.length === 0) wl.innerHTML = '<li>（无）</li>';
+  for (const w of rv.withdrawals) {
+    const li = document.createElement('li');
+    li.textContent = `撤 ${short(w.sid)} @ ${w.rcp} by ${w.retractedBy} · 原批准 ${w.reviewer}`;
+    wl.appendChild(li);
+  }
+}
+
+function rvReviewer() { return $('rvReviewer').value; }
+
+function rvAction(act, key) {
+  const reviewer = rvReviewer();
+  if (act === 'approve') return command({ type: 'reviewApprove', key, reviewer });
+  if (act === 'reject') return command({ type: 'reviewReject', key, reviewer, reason: $('rvReason').value || '审核拒收' });
+  const newRcp = $('rvReassign').value;
+  return command({ type: 'reviewReassign', key, newRcp, reviewer });
 }
 
 // --- SSE ------------------------------------------------------------------
@@ -180,5 +273,35 @@ window.addEventListener('DOMContentLoaded', () => {
   $('runRedelivery').onclick = () => command({ type: 'runScenario', name: 'redelivery-withdraw-new-arrives', stepMs: 1200 });
   $('runCancel').onclick = () => command({ type: 'runScenario', name: 'round-cancelled', stepMs: 1500 });
   $('reset').onclick = () => command({ type: 'reset' });
+
+  // review gate wiring
+  $('rvFeed').onclick = () => command({
+    type: 'reviewFeed',
+    seat: $('rvSeat').value,
+    rev: Number($('rvRev').value),
+    stream: $('rvStream').value.trim() || undefined,
+    chunks: Number($('rvChunks').value),
+    pad: $('rvPad').value,
+  });
+  $('rvInterleave').onclick = () => {
+    const seats = Object.keys(state.last.seats);
+    const a = $('rvSeat').value;
+    const b = seats[(seats.indexOf(a) + 1) % seats.length];
+    const base = Number($('rvRev').value);
+    return command({
+      type: 'reviewInterleave',
+      sliceBytes: 4,
+      calls: [
+        { seat: a, rev: base, pad: $('rvPad').value || '穿插·甲', stream: 'incr-A' },
+        { seat: b, rev: base, pad: $('rvPad').value || '穿插·乙', stream: 'incr-B' },
+      ],
+    });
+  };
+  $('rvQueueBody').addEventListener('click', (ev) => {
+    const btn = ev.target.closest('button[data-act]');
+    if (btn) rvAction(btn.dataset.act, btn.dataset.key);
+  });
+  $('rvRestart').onclick = () => command({ type: 'reviewRestart' });
+  $('rvReset').onclick = () => command({ type: 'reviewReset' });
   connect();
 });

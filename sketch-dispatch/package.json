@@ -10,6 +10,8 @@
     "test": "node --test 'test/*.test.js'",
     "bench": "taskset -c 0,1 node bench/latency.js",
     "bench:plain": "node bench/latency.js",
+    "bench:review": "taskset -c 0,1,2,3 node bench/review.js --workers",
+    "bench:review:plain": "node bench/review.js",
     "gen-fixtures": "node fixtures/generate.js",
     "check-fixtures": "node fixtures/generate.js --check"
   },

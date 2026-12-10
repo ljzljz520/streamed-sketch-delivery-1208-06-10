@@ -50,3 +50,17 @@ td { padding: .3rem .3rem; border-bottom: 1px solid #1e262e; vertical-align: top
 .pending-row { color: var(--warn); }
 footer { padding: .8rem 1.5rem; color: var(--dim); font-size: .8rem; border-top: 1px solid var(--line); }
 .banner { background: #33290f; color: var(--warn); padding: .35rem .6rem; border-radius: 4px; margin-bottom: .6rem; font-size: .82rem; }
+
+/* review gate */
+.review-wrap { border-top: 3px solid #2f4a68; }
+.review-head { display: flex; align-items: baseline; gap: 1rem; padding: 1rem 1.5rem; flex-wrap: wrap; }
+.review-head h1 { font-size: 1.05rem; }
+.state-pending { color: var(--warn); }
+.state-approved { color: var(--ok); }
+.state-rejected { color: var(--danger); }
+.state-superseded { color: var(--dim); }
+.rv-actions button { padding: .15rem .5rem; font-size: .78rem; margin: 0 .2rem .2rem 0; }
+button.rv-ok { background: #173526; border-color: #235c41; }
+button.rv-no { background: #3a2220; }
+button.rv-move { background: #1b2c3f; }
+

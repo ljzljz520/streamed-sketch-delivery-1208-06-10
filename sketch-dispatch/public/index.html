@@ -62,6 +62,68 @@
   <div class="seatcols" id="seatcols"></div>
 </main>
 
+<section class="review-wrap">
+  <header class="review-head">
+    <h1>逐件人工审核席</h1>
+    <div class="sub">助手提名先进候选队列；逐张批准 / 改派 / 拒收，只有批准实发才生成派送记录</div>
+    <span class="badge" id="reviewStats"></span>
+  </header>
+
+  <section class="controls">
+    <div class="group">
+      <h2>助手分批提名（可两条增量穿插）</h2>
+      <label>收件席 <select id="rvSeat"></select></label>
+      <label>修订 <input id="rvRev" type="number" min="0" value="0" style="width:4em"></label>
+      <label>流号 <input id="rvStream" size="10" placeholder="留空自动"></label>
+      <label>分段 <select id="rvChunks"><option value="1">整条</option><option value="3">三段</option><option value="6">六段</option></select></label>
+      <label>落款 <input id="rvPad" size="18" placeholder='可含转义引号 O\\"x;=y'></label>
+      <button id="rvFeed" class="accent">提名一张</button>
+      <button id="rvInterleave" class="accent">两条穿插提名</button>
+    </div>
+    <div class="group">
+      <h2>审核者身份（每张稿挂最后有效批准人）</h2>
+      <label>审核者
+        <select id="rvReviewer">
+          <option>审核者·甲</option><option>审核者·乙</option><option>审核者·丙</option>
+          <option>审核者·丁</option><option>审核者·戊</option><option>审核者·己</option>
+        </select>
+      </label>
+      <label>改派至 <select id="rvReassign"></select></label>
+      <label>拒收理由 <input id="rvReason" size="16" placeholder="不符合派送条件"></label>
+    </div>
+    <div class="group">
+      <h2>恢复 / 重置</h2>
+      <button id="rvRestart" class="ghost">按出库日志重启恢复</button>
+      <button id="rvReset" class="danger">清空审核台</button>
+      <div class="hint" id="rvHint"></div>
+    </div>
+  </section>
+
+  <main>
+    <section class="seat">
+      <h2>候选队列（待审）<span class="badge dup" id="rvQueueBadge">0</span></h2>
+      <table><thead><tr><th>草图号</th><th>修订</th><th>提名收件席</th><th>名称 / 落款</th><th>审核动作</th></tr></thead>
+      <tbody id="rvQueueBody"></tbody></table>
+
+      <h3>最后有效批准人（按稿号）</h3>
+      <table><thead><tr><th>草图号</th><th>修订</th><th>批准人</th><th>实发收件席</th></tr></thead>
+      <tbody id="rvApproverBody"></tbody></table>
+    </section>
+
+    <section class="seat">
+      <h2>已决件 / 拒件 / 出库凭据</h2>
+      <h3>终局候选</h3>
+      <table><thead><tr><th>草图号</th><th>席号</th><th>状态</th><th>审核者</th><th>理由</th></tr></thead>
+      <tbody id="rvHistoryBody"></tbody></table>
+      <h3>出库凭据（仅批准实发，逐条可回读）</h3>
+      <table><thead><tr><th>#</th><th>草图号</th><th>席号</th><th>批准人</th><th>确认#</th><th>状态</th></tr></thead>
+      <tbody id="rvManifestBody"></tbody></table>
+      <h3>撤回清单</h3>
+      <ul class="chips" id="rvWithdrawals"></ul>
+    </section>
+  </main>
+</section>
+
 <footer>同名参与者仅凭 <b>收件号</b> 区分；名称永不用于路由。收件席只显示真正送达的原件。</footer>
 
 <script src="/app.js"></script>

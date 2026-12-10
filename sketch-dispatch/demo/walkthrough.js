@@ -6,6 +6,7 @@
 
 const { Engine } = require('../src/store');
 const { encodeFrame } = require('../src/frames');
+const { ReviewGate, ReviewJournal, keyOf } = require('../src/review');
 
 const A = { rcp: 'a1b2c3d4e5f6', name: '王荔', note: '同名·甲' };
 const B = { rcp: '0f9e8d7c6b5a', name: '王荔', note: '同名·乙' };
@@ -107,6 +108,46 @@ hr('4. 整轮取消：不留实发记录，不占配额，不影响随后已确�
     e.feed(Buffer.from(encodeFrame({ round: 8, sid: keep, rev: 0, rcp: A.rcp, name: '王荔', pad: '随后确认' }).toString('latin1'), 'latin1'));
     seat(e, A, '随后已确认的草图');
     console.log('  领件数:', e.recipientView(A.rcp).pickupCount, '（取消稿未占配额）');
+}
+
+// ---------------------------------------------------------------- 5 --------
+hr('5. 人工审核关卡：逐件批准 / 拒收 / 改派，拒件永不放行');
+{
+    const g = new ReviewGate({
+        seats: [
+            { rcp: A.rcp, name: A.name, capacity: 8 },
+            { rcp: B.rcp, name: B.name, capacity: 8 },
+        ],
+    });
+    function nominate(seatObj, s, pad, stream) {
+        const bytes = encodeFrame({ sid: s, rev: 0, rcp: seatObj.rcp, name: '王荔', pad });
+        g.registerCall({ sid: s, rev: 0, rcp: seatObj.rcp, name: '王荔', pad });
+        // half-spoken recommendation: nothing may dispatch yet
+        const cut = Math.floor(bytes.length * 0.4);
+        g.feed(bytes.subarray(0, cut), { stream });
+        g.feed(bytes.subarray(cut), { stream });
+    }
+    const sApprove = 'f1f1f1f1f1f1f1f1';
+    const sReject = 'f2f2f2f2f2f2f2f2';
+    const sMove = 'f3f3f3f3f3f3f3f3';
+    nominate(A, sApprove, '待批准', 'call-1');
+    nominate(A, sReject, '待拒收', 'call-2');
+    nominate(A, sMove, '待改派', 'call-3');
+    console.log('  候选队列:', g.queue().map((c) => c.sid).join(', '), '（出库凭据 0 条）');
+
+    g.reject(keyOf(sReject, 0, A.rcp), '审核席·终审', '质量不合格');
+    const late = g.approve(keyOf(sReject, 0, A.rcp), '迟到的同意');
+    console.log('  迟到同意冲击拒件 ->', late.reason, '；出库仍为', g.manifest.length, '条');
+
+    g.reassign(keyOf(sMove, 0, A.rcp), B.rcp, '审核席·终审');
+    g.approve(keyOf(sMove, 0, B.rcp), '审核席·终审');
+    g.approve(keyOf(sApprove, 0, A.rcp), '审核席·初审');
+
+    console.log('  出库凭据:', g.manifest.map((m) => `#${m.seq} ${m.sid} -> ${m.rcp} 批准人=${m.reviewer}`).join(' | '));
+    console.log('  甲席持有:', g.recipientViews()[A.rcp].originals.map((o) => o.sid).join(',') || '（无）');
+    console.log('  乙席持有:', g.recipientViews()[B.rcp].originals.map((o) => o.sid).join(',') || '（无）');
+    console.log('  拒件集合:', [...g.rejected].join(', '));
+    console.log('  最后有效批准人:', g.lastApprovers().map((x) => `${x.sid}=${x.reviewer}`).join(', '));
 }
 
 console.log('\n走查结束。');
